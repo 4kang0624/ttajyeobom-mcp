@@ -3,6 +3,7 @@
 따져봄 웹 체험판이 쓰는 계산 코드를 그대로 MCP 도구로 내보내는 서버입니다. Be My Agent 빌더의 MCP Server(Git 소스 빌드)로 등록해서 씁니다.
 
 - 프로토콜: MCP Streamable HTTP, 상태 없음
+- 외부 패키지 없음: Node.js 기본 모듈만 사용 (도구 정의는 `src/tools.json`)
 - 주소: `POST /mcp` (상태 확인은 `GET /health`)
 - 포트: 8000
 
@@ -21,8 +22,7 @@
 ## 로컬 실행
 
 ```bash
-npm ci
-npm start   # http://localhost:8000/mcp
+node server.js   # http://localhost:8000/mcp
 ```
 
 ## 빌더 등록값 (리소스 → MCP Server → 생성)

@@ -1,0 +1,375 @@
+[
+ {
+  "name": "calculate_refund",
+  "title": "항공권 취소 환불 계산",
+  "description": "대한항공 국제선 일반석(전체 여정의 첫 출발지가 한국) 항공권을 취소할 때 돌려받을 금액을 대한항공 위약금 표와 구매처 수수료로 계산한다. 환불 금액·위약금·수수료를 말하기 전에 반드시 부른다. 결과의 숫자만 그대로 인용한다. 대한항공이 아닌 항공사는 계산하지 않는다.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "airline": {
+     "description": "항공사 이름. 대한항공이 아니면 계산하지 않는다",
+     "type": "string"
+    },
+    "seller": {
+     "type": "string",
+     "enum": [
+      "ke",
+      "mrt",
+      "trip",
+      "other"
+     ],
+     "description": "구매처. ke=대한항공 직접, mrt=마이리얼트립, trip=트립닷컴, other=그 밖의 여행사"
+    },
+    "destination": {
+     "type": "string",
+     "enum": [
+      "일본",
+      "중국",
+      "홍콩",
+      "대만",
+      "몽골",
+      "블라디보스토크",
+      "이르쿠츠크",
+      "동남아",
+      "서남아",
+      "타슈켄트",
+      "미주",
+      "유럽",
+      "중동",
+      "대양주",
+      "아프리카"
+     ],
+     "description": "도착지 구분. 미국·캐나다는 미주, 베트남·태국·필리핀 등은 동남아, 인도 등은 서남아"
+    },
+    "from_korea": {
+     "description": "전체 여정의 첫 출발지가 한국인지. 모르면 true",
+     "type": "boolean"
+    },
+    "fare": {
+     "type": "string",
+     "enum": [
+      "flex",
+      "std",
+      "saver",
+      "unknown"
+     ],
+     "description": "운임 종류. 플렉스/스탠다드/세이버, 모르면 unknown"
+    },
+    "paid_krw": {
+     "description": "결제 금액(원)",
+     "type": "number"
+    },
+    "passengers": {
+     "description": "인원 수",
+     "type": "number"
+    },
+    "issued_date": {
+     "description": "발권일 YYYY-MM-DD",
+     "type": "string"
+    },
+    "depart_date": {
+     "type": "string",
+     "description": "출발일 YYYY-MM-DD"
+    },
+    "request_date": {
+     "description": "환불 접수일 YYYY-MM-DD. 오늘 취소하면 비워 둔다",
+     "type": "string"
+    },
+    "used": {
+     "description": "none=전혀 안 씀, partial=일부 구간 사용",
+     "type": "string",
+     "enum": [
+      "none",
+      "partial"
+     ]
+    },
+    "airline_changed_schedule": {
+     "description": "항공사가 스케줄을 바꿨거나 결항시켰는지",
+     "type": "boolean"
+    },
+    "reissued": {
+     "description": "재발행(변경)한 항공권인지",
+     "type": "boolean"
+    },
+    "trip_displayed_fee_krw": {
+     "description": "트립닷컴 화면에 표시된 취소 수수료(원)",
+     "type": "number"
+    }
+   },
+   "required": [
+    "seller",
+    "destination",
+    "fare",
+    "depart_date"
+   ]
+  }
+ },
+ {
+  "name": "calculate_delay_compensation",
+  "title": "지연·결항 배상 계산",
+  "description": "국제선 항공편이 늦게 도착했을 때 소비자분쟁해결기준 항공(국제여객) 운송지연 기준으로 배상 비율과 금액을 계산한다. 배상 금액을 말하기 전에 반드시 부른다.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "delay_hours": {
+     "type": "number",
+     "description": "도착 지연 시간(시간 단위, 예: 5 또는 4.5)"
+    },
+    "segment_fare_krw": {
+     "description": "지연된 구간의 운임(원)",
+     "type": "number"
+    },
+    "airline_proved_excuse": {
+     "description": "항공사가 기상·점검 등 불가항력 사유를 증명했는지",
+     "type": "string",
+     "enum": [
+      "unknown",
+      "no",
+      "yes"
+     ]
+    }
+   },
+   "required": [
+    "delay_hours"
+   ]
+  }
+ },
+ {
+  "name": "predict_delay",
+  "title": "지연 예측(참고 어림)",
+  "description": "같은 기체의 앞 편 도착 예정 시각에 최소 준비 시간을 더해 내 항공편의 예상 출발 시각을 어림한다. 실시간 운항 정보를 조회하지 않는 참고값임을 함께 말한다.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "scheduled_departure": {
+     "type": "string",
+     "description": "내 항공편 출발 예정 YYYY-MM-DDTHH:MM(출발 공항 현지 시각)"
+    },
+    "inbound_status": {
+     "description": "같은 기체 앞 편 상태",
+     "type": "string",
+     "enum": [
+      "on_time",
+      "delayed",
+      "not_departed",
+      "cancelled"
+     ]
+    },
+    "inbound_eta": {
+     "description": "앞 편 도착 예정 YYYY-MM-DDTHH:MM",
+     "type": "string"
+    },
+    "inbound_departure": {
+     "description": "앞 편 출발 예정 YYYY-MM-DDTHH:MM(도착 예정을 모를 때)",
+     "type": "string"
+    },
+    "inbound_block_minutes": {
+     "description": "앞 편 비행시간(분)",
+     "type": "number"
+    },
+    "aircraft_size": {
+     "description": "narrow=소형기(A321 등), wide=대형기(B777 등)",
+     "type": "string",
+     "enum": [
+      "narrow",
+      "wide"
+     ]
+    },
+    "turnaround_minutes": {
+     "description": "최소 준비 시간(분). 모르면 비워 둔다",
+     "type": "number"
+    }
+   },
+   "required": [
+    "scheduled_departure"
+   ]
+  }
+ },
+ {
+  "name": "calculate_baggage",
+  "title": "수하물 사고 기한·한도 계산",
+  "description": "맡긴 수하물이 파손됐거나 늦게 왔거나 오지 않았을 때, 항공사에 서면으로 알릴 기한·소송 기한·책임 한도를 몬트리올 협약(국제선)과 상법(국내선) 원문의 숫자로 계산한다. 수하물 질문이면 날짜나 금액을 말하기 전에 반드시 부른다.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "kind": {
+     "type": "string",
+     "enum": [
+      "damage",
+      "delay",
+      "lost"
+     ],
+     "description": "damage=파손, delay=늦게 도착, lost=아직 못 받음"
+    },
+    "scope": {
+     "description": "intl=국제선, domestic=국내선",
+     "type": "string",
+     "enum": [
+      "intl",
+      "domestic"
+     ]
+    },
+    "arrived_date": {
+     "type": "string",
+     "description": "항공편이 도착한 날 YYYY-MM-DD"
+    },
+    "received_date": {
+     "description": "수하물을 받은 날 YYYY-MM-DD",
+     "type": "string"
+    },
+    "noticed_date": {
+     "description": "항공사에 서면으로 알린 날 YYYY-MM-DD",
+     "type": "string"
+    },
+    "today": {
+     "description": "기준일 YYYY-MM-DD. 사용자가 오늘 날짜를 말했으면 넣고, 아니면 비워 둔다",
+     "type": "string"
+    },
+    "loss_krw": {
+     "description": "손해액(원)",
+     "type": "number"
+    },
+    "declared_krw": {
+     "description": "짐을 맡길 때 신고한 가격(원)",
+     "type": "number"
+    },
+    "sdr_krw": {
+     "description": "사용자가 말한 1 SDR 원화 환율. 모르면 넣지 않는다",
+     "type": "number"
+    },
+    "carry_on": {
+     "description": "기내 휴대 수하물인지",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "kind",
+    "arrived_date"
+   ]
+  }
+ },
+ {
+  "name": "check_passport",
+  "title": "여권·긴급여권 확인",
+  "description": "여권을 두고 왔거나 잃어버렸거나 훼손됐거나 유효기간이 모자랄 때, 또는 출발 전에 미리 점검할 때 부른다. 목적지가 긴급여권을 인정하는지(외교부 문서), 출발 전에 공항 여권민원센터가 열려 있는 시간, 수수료와 구비서류, 일반여권 무사증 입국 여부를 돌려준다.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "situation": {
+     "type": "string",
+     "enum": [
+      "forgot",
+      "lost",
+      "damaged",
+      "expired",
+      "check"
+     ],
+     "description": "forgot=집 등에 두고 옴, lost=분실, damaged=훼손, expired=만료·유효기간 부족, check=출발 전 점검"
+    },
+    "destination_country": {
+     "description": "목적지 나라·지역의 한국어 이름(예: 일본, 미국, 베트남)",
+     "type": "string"
+    },
+    "departure": {
+     "type": "string",
+     "description": "항공편 출발 일시 YYYY-MM-DDTHH:MM(한국 시각)"
+    },
+    "now": {
+     "description": "지금 시각 YYYY-MM-DDTHH:MM(한국 시각). 사용자가 말했으면 넣고, 아니면 비워 둔다",
+     "type": "string"
+    },
+    "passport_expiry": {
+     "description": "여권 만료일 YYYY-MM-DD",
+     "type": "string"
+    },
+    "return_date": {
+     "description": "귀국일 YYYY-MM-DD",
+     "type": "string"
+    },
+    "humanitarian": {
+     "description": "친족 사망·위독으로 가고 증빙서류가 있음",
+     "type": "boolean"
+    },
+    "lost_3_times_in_5_years": {
+     "type": "boolean"
+    },
+    "today_is_public_holiday": {
+     "type": "boolean"
+    },
+    "center": {
+     "description": "갈 수 있는 공항 민원센터가 정해져 있을 때만",
+     "type": "string",
+     "enum": [
+      "icn1",
+      "icn2",
+      "pus"
+     ]
+    }
+   },
+   "required": [
+    "situation",
+    "departure"
+   ]
+  }
+ },
+ {
+  "name": "get_field_phrases",
+  "title": "현장에서 보여 줄 외국어 문장",
+  "description": "지연·결항, 수하물 사고, 해외 여권 분실 때 공항 카운터나 경찰서 직원에게 그대로 보여 줄 문장을 돌려준다. 영어·일본어·중국어(간체)·베트남어·태국어. 사용자가 현장에서 뭐라고 말할지 물으면 부른다. 목록에 없는 말은 모델이 직접 옮기되, 이 문장들의 말투를 따른다.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "situation": {
+     "type": "string",
+     "enum": [
+      "delay",
+      "bag",
+      "pass"
+     ],
+     "description": "delay=지연·결항, bag=수하물, pass=해외 여권 분실"
+    },
+    "language": {
+     "description": "보여 줄 언어. 비우면 전부",
+     "type": "string",
+     "enum": [
+      "en",
+      "ja",
+      "zh",
+      "vi",
+      "th"
+     ]
+    }
+   },
+   "required": [
+    "situation"
+   ]
+  }
+ },
+ {
+  "name": "get_objection_guide",
+  "title": "이의 신청 절차",
+  "description": "환불을 거절당했거나 늦어질 때, 지연 배상을 거절당했을 때 밟을 이의 신청 단계와 법정 기한을 돌려준다. 이의 신청이나 거절 대응 질문이면 부른다.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "situation": {
+     "description": "refused=환불 거절, late=환불이 늦음, delay=지연 배상 거절",
+     "type": "string",
+     "enum": [
+      "refused",
+      "late",
+      "delay"
+     ]
+    },
+    "counterpart": {
+     "description": "airline=항공사, agency=여행사(구매처)",
+     "type": "string",
+     "enum": [
+      "airline",
+      "agency"
+     ]
+    }
+   }
+  }
+ }
+]

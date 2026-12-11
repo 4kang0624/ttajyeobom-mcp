@@ -150,6 +150,7 @@ function fallback(tool, r) {
   } else if (tool === "get_objection_guide") {
     (r.steps || []).forEach((s) => L.push(s));
   }
+  (r.quotes || []).slice(0, 3).forEach((x) => L.push("> " + x.text + "\n> — " + x.from + " (" + x.captured + ")"));
   if (r.sources) L.push("근거: " + names(r.sources));
   if (r.note) L.push(r.note);
   return L.filter(Boolean).join("\n");

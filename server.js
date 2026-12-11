@@ -9,6 +9,7 @@ const path = require("path");
 const TOOLS = require("./src/tools.json");
 const { SETS } = require("./src/phrases.js");
 const { PP_ALIAS, VF_ALIAS } = require("./src/aliases.js");
+const QUOTES = require("./src/quotes.js");
 
 // ---------- 계산 코드와 자료 불러오기 (웹 체험판과 같은 파일) ----------
 const box = {};
@@ -96,6 +97,7 @@ HANDLERS.calculate_refund = async (x) => {
   o.paid_krw = r.paid == null ? null : won(r.paid); o.refund_krw = r.refund == null ? null : won(r.refund);
   if (r.nextStep) o.penalty_rises = fd(r.nextStep.lastDay) + "까지 접수하면 위약금 " + won(r.nextStep.now) + "원, 다음 날부터 " + won(r.nextStep.next) + "원";
   o.checks = r.checks;
+  o.quotes = QUOTES.refundQuotes(inp, r);
   o.sources = [SOURCES.ke, SOURCES.law].concat(x.seller === "mrt" ? [SOURCES.mrt] : x.seller === "trip" ? [SOURCES.trip] : []);
   o.note = DISCLAIMER;
   return out(o);
@@ -106,7 +108,7 @@ HANDLERS.calculate_delay_compensation = async (x) => {
   const d = T.computeDelay({ hours: x.delay_hours, fare: x.segment_fare_krw == null ? "" : x.segment_fare_krw, excuse: x.airline_proved_excuse || "unknown" });
   return out({ status: d.status, reason: d.stop || null, band: d.bandLabel || null, percent: d.pct || null, compensation_krw: d.amount == null ? null : won(d.amount), checks: d.checks,
     airport_requests: "체재가 필요하면 적정 숙식비 등 경비부담(같은 기준). 탑승구 대기 중 식사 쿠폰은 국내 규정상 의무가 아니라 요청이다. 한국 공항에서 기내 대기가 2시간을 넘으면 항공사업법상 음식물 제공 대상이다.",
-    sources: [SOURCES.law + " 5) 운송지연"], note: DISCLAIMER });
+    quotes: QUOTES.delayQuotes(d), sources: [SOURCES.law + " 5) 운송지연"], note: DISCLAIMER });
 };
 
 // 3) 지연 예측
@@ -126,6 +128,7 @@ HANDLERS.calculate_baggage = async (x) => {
     deadlines: r.deadlines.map((d) => ({ what: d.label, date: fd(d.due), days_left: d.left, state: d.state, basis: d.basis })),
     limit: { sdr_per_passenger: r.limit.sdr, krw: r.limit.krw, declared_value_krw: r.limit.declared, basis: r.rule.name + " " + r.rule.limitArt },
     loss_krw: r.loss, max_claim_krw: r.claimable, over_limit: r.overLimit, cautions: r.checks, todo: r.todo, evidence: r.evidence,
+    quotes: QUOTES.baggageQuotes(PRE["img/bag_captures.json"] || {}, r.deadlines, x.scope === "domestic" ? "domestic" : "intl"),
     sources: [x.scope === "domestic" ? "상법 제6편 항공운송 https://www.law.go.kr/법령/상법" : SOURCES.mc], note: "한도는 정액 보상이 아니라 책임의 상한이다. " + DISCLAIMER });
 };
 
@@ -145,6 +148,7 @@ HANDLERS.check_passport = async (x) => {
     passport_validity: r.validity ? { expired_at_departure: r.validity.expiredAtDeparture, expired_before_return: r.validity.expiredBeforeReturn, left_at_departure: r.validity.expiredAtDeparture ? null : r.validity.monthsLeft + "개월 " + r.validity.daysLeft + "일" } : null,
     visa_free_entry_with_regular_passport: en && v ? { name_in_table: v.name, result: en.cls, text: en.text, table_cell_verbatim: v.general, basis: v.basis, electronic_travel_authorisation: en.eta || null, my_stay: en.stayText || null, cautions: en.checks } : null,
     todo: r.todo, cautions: r.checks, phone: "영사안전콜센터 02-3210-0404",
+    quotes: QUOTES.passportQuotes(PRE["img/pp_captures.json"] || {}, rec, x.situation === "check" ? null : er.fee, er.blocked && er.blocked.length > 0),
     sources: [SOURCES.pp, SOURCES.vf], note: "발급에 걸리는 시간은 공식 안내에 숫자로 없다. 출발 전 열려 있는 시간은 민원센터 운영시간만 따진 값이다." });
 };
 
@@ -168,12 +172,12 @@ HANDLERS.get_objection_guide = async (x) => {
     "4) 한국소비자원 피해구제 신청(소비자기본법 제55조): 온라인 신청 가능. 신청일부터 30일 안에 합의가 안 되면 소비자분쟁조정위원회로(제58조), 일부 사건은 60일 이내 연장",
     "5) 소비자분쟁조정위원회: 30일 이내 조정(연장 가능, 제66조). 결과를 받고 15일 안에 수락 여부를 알리고, 말이 없으면 수락으로 봄. 수락하면 재판상 화해와 같은 효력(제67조)",
     "6) 그래도 안 되면 법원 민사 절차(소액사건 절차 포함). 법률 상담 권장"
-  ], note: "법률 자문이 아니라 법령에 적힌 절차 안내다." });
+  ], quotes: QUOTES.objectionQuotes(who), note: "법률 자문이 아니라 법령에 적힌 절차 안내다." });
 };
 
 
 // ---------- MCP (JSON-RPC over Streamable HTTP) ----------
-const SERVER = { name: "ttajyeobom-calc", version: "1.1.0" };
+const SERVER = { name: "ttajyeobom-calc", version: "1.2.0" };
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const TOOL_BY_NAME = {};
 TOOLS.forEach((t) => { TOOL_BY_NAME[t.name] = t; });

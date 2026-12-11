@@ -73,7 +73,7 @@ const won = (s) => parseInt(String(s).replace(/[^\d]/g, ""), 10);
   for (const f of real) {
     const r = await V.verifyAnswer({ tool: f.tool, tool_args: f.tool_args, draft: f.answer, user_message: f.question, attempt: 1 });
     check("검증: 실제 답 통과 " + f.id, r.verdict === "pass", JSON.stringify(r.unsupported) + JSON.stringify(r.missing));
-    check("검증: 통과하면 처리 경로 줄 " + f.id, /^처리 경로: .+ → verify_answer 통과 \(검증번호 [0-9A-F]{6}\)$/.test(r.trace || ""), r.trace);
+    check("검증: 통과하면 처리 경로 줄 " + f.id, /^확인: 이 답의 .+ 대조했어요\. \(확인번호 [0-9A-F]{6}\)$/.test(r.trace || ""), r.trace);
   }
   const s1 = real.find((f) => f.id.endsWith("s1")), s3 = real.find((f) => f.id.endsWith("s3")), sj = real.find((f) => f.id.endsWith("s5-ja"));
   const tampered = [
@@ -89,7 +89,7 @@ const won = (s) => parseInt(String(s).replace(/[^\d]/g, ""), 10);
     check("검증: 값이 바뀐 답은 걸러 냄 (" + name + ")", r.verdict === "fail" && r[where].length > 0 && !r.trace && !r.fallback_answer, JSON.stringify(r));
   }
   const last = await V.verifyAnswer({ tool: s1.tool, tool_args: s1.tool_args, draft: s1.answer.replace(/320,000원/g, "330,000원"), attempt: 3 });
-  check("검증: 3번째도 틀리면 계산 결과 원문을 줌", last.verdict === "fail" && /320,000원/.test(last.fallback_answer) && /3회 불일치/.test(last.trace));
+  check("검증: 3번째도 틀리면 계산 결과 원문을 줌", last.verdict === "fail" && /320,000원/.test(last.fallback_answer) && /^확인: 계산 결과를 그대로 안내했어요\. \(확인번호 [0-9A-F]{6}\)$/.test(last.trace));
   const again = await V.verifyAnswer({ tool: s1.tool, tool_args: s1.tool_args, draft: last.fallback_answer, attempt: 1 });
   check("검증: 계산 결과 원문은 검증을 통과", again.verdict === "pass", JSON.stringify(again.unsupported));
   const asText = await V.verifyAnswer({ tool: s1.tool, tool_args_json: JSON.stringify(s1.tool_args), draft: s1.answer, user_message: s1.question });
@@ -97,11 +97,11 @@ const won = (s) => parseInt(String(s).replace(/[^\d]/g, ""), 10);
   const badArgs = await V.verifyAnswer({ tool: "calculate_refund", tool_args: { seller: "nowhere" }, draft: "환불액은 100원입니다." });
   const notJson = await V.verifyAnswer({ tool: "calculate_refund", tool_args_json: "seller=mrt", draft: "환불액은 100원입니다." });
   const ph = await V.verifyAnswer({ tool: "get_field_phrases", tool_args_json: JSON.stringify({ situation: "delay", language: "ja" }), draft: "待つ間に使える食事券をいただけますか。\n뜻: 기다리는 동안 식사 쿠폰을 받을 수 있을까요?" });
-  check("검증: 준비된 문장을 그대로 쓰면 통과하고 문장 수를 적음", ph.verdict === "pass" && ph.checked["문장"] === 1 && /^처리 경로: get_field_phrases → verify_answer 통과 \(검증번호 [0-9A-F]{6}\)$/.test(ph.trace), JSON.stringify(ph));
+  check("검증: 준비된 문장을 그대로 쓰면 통과하고 문장 수를 적음", ph.verdict === "pass" && ph.checked["문장"] === 1 && /^확인: 이 답의 문장은 준비된 문장과 대조했어요\. \(확인번호 [0-9A-F]{6}\)$/.test(ph.trace), JSON.stringify(ph));
   const ph2 = await V.verifyAnswer({ tool: "get_field_phrases", tool_args_json: JSON.stringify({ situation: "delay", language: "ja" }), draft: "食事券をください。" });
   check("검증: 준비된 문장을 바꿔 쓰면 걸러 냄", ph2.verdict === "fail" && ph2.missing.length === 1, JSON.stringify(ph2));
   const sameArgs = { seller: "mrt", destination: "일본", fare: "std", paid_krw: 420000, issued_date: "2026-10-15", depart_date: "2027-01-10", request_date: "2026-12-11" };
-  const idOf = (r) => (r.trace.match(/검증번호 ([0-9A-F]{6})/) || [])[1];
+  const idOf = (r) => (r.trace.match(/확인번호 ([0-9A-F]{6})/) || [])[1];
   const runA = await V.verifyAnswer({ tool: "calculate_refund", tool_args_json: JSON.stringify(sameArgs), draft: "환불 예상액은 320,000원입니다." });
   const runB = await V.verifyAnswer({ tool: "calculate_refund", tool_args_json: JSON.stringify(Object.assign({ airline: "대한항공", passengers: 1 }, sameArgs)), draft: "320,000원을 돌려받아요. 위약금 70,000원." });
   check("검증: 같은 결론이면 입력과 초안 표현이 달라도 처리 경로 줄이 같음", runA.verdict === "pass" && runB.verdict === "pass" && runA.trace === runB.trace && idOf(runA), JSON.stringify([runA.trace, runB.trace, runB.unsupported]));
@@ -137,7 +137,7 @@ const won = (s) => parseInt(String(s).replace(/[^\d]/g, ""), 10);
   check("검증: 입력 형식이 틀리면 error", badArgs.verdict === "error");
   const two = await V.verifyAnswer({ tool: "calculate_delay_compensation", tool_args: { delay_hours: 5, segment_fare_krw: 900000 }, second_tool: "get_field_phrases", second_tool_args: { situation: "delay", language: "ja" },
     draft: "운임 90만 원의 20%인 180,000원이 기준이에요. 카운터에는 待つ間に使える食事券をいただけますか。 를 보여 주세요." });
-  check("검증: 도구 두 개를 쓴 답", two.verdict === "pass" && /calculate_delay_compensation \+ get_field_phrases/.test(two.trace), JSON.stringify(two));
+  check("검증: 도구 두 개를 쓴 답", two.verdict === "pass" && /확인번호/.test(two.trace), JSON.stringify(two));
   const pct = await V.verifyAnswer({ tool: "calculate_delay_compensation", tool_args: { delay_hours: 5, segment_fare_krw: 900000 }, draft: "운임의 30%인 270,000원을 받을 수 있어요." });
   check("검증: 틀린 비율과 금액", pct.verdict === "fail" && pct.missing.length === 2);
 

@@ -48,7 +48,7 @@ node server.js   # http://localhost:8000/mcp
 
 - 초안의 금액, 날짜, 비율, SDR, 시각이 계산 결과, 사용자가 말한 값, 공식 기준 문서의 값 중 어디에도 없으면 `unsupported`로 돌려준다.
 - 환불 예상액, 배상 비율과 금액, 서면 통지 기한, 예상 출발 시각, 준비된 문장처럼 답에 꼭 있어야 하는 값이 빠지면 `missing`으로 돌려준다.
-- 통과하면 답 끝에 붙일 처리 경로 줄(`trace`)을 준다. 틀리면 고쳐서 다시 부르고, 세 번째에도 틀리면 계산 결과로 만든 기본 답(`fallback_answer`)을 준다.
+- 통과하면 답 끝에 붙일 확인 줄(`trace`)을 준다. 틀리면 고쳐서 다시 부르고, 세 번째에도 틀리면 계산 결과로 만든 기본 답(`fallback_answer`)을 준다.
 
 ```bash
 PORT=8001 npm run start:verify     # POST http://localhost:8001/mcp

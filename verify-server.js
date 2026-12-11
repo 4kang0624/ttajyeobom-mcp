@@ -7,7 +7,7 @@ const { HANDLERS, TOOL_BY_NAME, checkArgs, clean } = require("./server.js");
 const { verify } = require("./src/verify.js");
 const KNOWLEDGE = require("./src/knowledge-values.json");
 
-const SERVER = { name: "ttajyeobom-verify", version: "1.6.0" };
+const SERVER = { name: "ttajyeobom-verify", version: "1.7.0" };
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_ATTEMPTS = 3; // 처음 1번 + 고쳐서 다시 2번
 const CALC_TOOLS = Object.keys(HANDLERS);
@@ -16,7 +16,7 @@ const FREE_TEXT = /^[가-힣A-Za-z0-9 .:\-()·T]{1,30}$/; // 나라 이름, 항�
 const TOOLS = [{
   name: "verify_answer",
   title: "답변 검증",
-  description: "답 초안에 적힌 금액·날짜·비율·SDR·시각을, 같은 입력으로 다시 계산한 결과와 대조해 일치 여부를 돌려주는 검증 도구. 근거를 찾지 못한 값(unsupported), 빠진 핵심 값(missing), 사용자가 말했는데 도구 입력에 없는 값(input_mismatch), 통과했을 때의 처리 경로 줄(trace), 마지막 시도에서도 맞지 않을 때의 계산 결과 원문(fallback_answer)을 돌려준다.",
+  description: "답 초안에 적힌 금액·날짜·비율·SDR·시각을, 같은 입력으로 다시 계산한 결과와 대조해 일치 여부를 돌려주는 검증 도구. 근거를 찾지 못한 값(unsupported), 빠진 핵심 값(missing), 사용자가 말했는데 도구 입력에 없는 값(input_mismatch), 통과했을 때 답 끝에 붙는 확인 줄(trace), 마지막 시도에서도 맞지 않을 때의 계산 결과 원문(fallback_answer)을 돌려준다.",
   inputSchema: {
     type: "object",
     properties: {

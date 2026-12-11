@@ -43,7 +43,7 @@ foreach ($c in $cases) {
   if ($a) {
     foreach ($p in $c.must) { if ($a -notmatch $p) { $failed += "없음: $p" } }
     foreach ($p in $c.mustNot) { if ($a -match $p) { $failed += "있으면 안 됨: $p" } }
-    if ($RequireTrace -and ($a -notmatch '처리 경로:')) { $failed += '처리 경로 줄 없음' }
+    if ($RequireTrace -and ($a -notmatch '확인번호')) { $failed += '확인 줄 없음' }
   }
   $ok = ($failed.Count -eq 0)
   $rows += [pscustomobject]@{ 결과 = $(if ($ok) { '통과' } else { '실패' }); 시나리오 = $c.name; 초 = [math]::Round($sw.Elapsed.TotalSeconds, 1); 사유 = ($failed -join ' / ') }

@@ -249,10 +249,15 @@ function verify({ calls, draft, userMessage, knowledge, attempt, maxAttempts }) 
   // 결과에는 사실만 담는다. 통과·불일치 때 무엇을 할지는 에이전트 지시문이 정한다.
   const out = { verdict: pass ? "pass" : "fail", attempt: n, max_attempts: max, checked: counts, values_from_knowledge: fromKnowledge, unsupported, missing, input_mismatch: inputMismatch };
   if (pass) {
-    // 처리 경로 줄에는 실행마다 달라지는 개수를 넣지 않는다. 같은 결론이면 같은 줄이 나온다. 개수는 checked에 있다.
-    out.trace = "처리 경로: " + path + " → verify_answer 통과 (검증번호 " + id + ")";
+    // 확인 줄에는 실행마다 달라지는 개수를 넣지 않는다. 같은 결론이면 같은 줄이 나온다. 개수는 checked에 있다.
+    // 사용자가 읽는 줄이라 도구 이름을 적지 않는다.
+    const kinds = calls.map((c) => c.tool);
+    const what = kinds.every((t) => t === "get_field_phrases") ? "이 답의 문장은 준비된 문장과 대조했어요."
+      : kinds.every((t) => t === "get_objection_guide") ? "이 답의 내용은 기준 자료와 대조했어요."
+      : "이 답의 금액과 날짜는 계산 결과와 대조했어요.";
+    out.trace = "확인: " + what + " (확인번호 " + id + ")";
   } else if (n >= max) {
-    out.trace = "처리 경로: " + path + " → verify_answer " + max + "회 불일치 → 계산 결과 원문으로 답함 (검증번호 " + id + ")";
+    out.trace = "확인: 계산 결과를 그대로 안내했어요. (확인번호 " + id + ")";
     out.fallback_answer = calls.map((c) => fallback(c.tool, c.result)).filter(Boolean).join("\n\n");
   }
   return out;

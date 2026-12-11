@@ -106,7 +106,7 @@ const won = (s) => parseInt(String(s).replace(/[^\d]/g, ""), 10);
   const runB = await V.verifyAnswer({ tool: "calculate_refund", tool_args_json: JSON.stringify(Object.assign({ airline: "대한항공", passengers: 1 }, sameArgs)), draft: "320,000원을 돌려받아요. 위약금 70,000원." });
   check("검증: 같은 결론이면 입력과 초안 표현이 달라도 처리 경로 줄이 같음", runA.verdict === "pass" && runB.verdict === "pass" && runA.trace === runB.trace && idOf(runA), JSON.stringify([runA.trace, runB.trace, runB.unsupported]));
   const UM = "대한항공 일본 표를 마이리얼트립에서 42만원에 샀어요. 10월 15일에 결제했고 출발은 2027년 1월 10일이에요. 오늘(2026년 12월 11일) 취소하면요?";
-  const wrongArgs = Object.assign({}, sameArgs, { depart_date: "2027-01-01" });
+  const wrongArgs = Object.assign({}, sameArgs, { depart_date: "2026-12-20" });
   const im1 = await V.verifyAnswer({ tool: "calculate_refund", tool_args_json: JSON.stringify(wrongArgs), draft: "환불 예상액은 300,000원입니다.", user_message: UM });
   check("입력 대조: 출발일을 잘못 넣으면 초안이 계산과 맞아도 걸림", im1.verdict === "fail" && im1.input_mismatch.length === 1 && im1.input_mismatch[0].value === "2027년 1월 10일" && !im1.trace, JSON.stringify(im1));
   const im2 = await V.verifyAnswer({ tool: "calculate_refund", tool_args_json: JSON.stringify(sameArgs), draft: "환불 예상액은 320,000원입니다.", user_message: UM });

@@ -217,7 +217,8 @@ function verify({ calls, draft, userMessage, knowledge, attempt, maxAttempts }) 
   // 결과에는 사실만 담는다. 통과·불일치 때 무엇을 할지는 에이전트 지시문이 정한다.
   const out = { verdict: pass ? "pass" : "fail", attempt: n, max_attempts: max, checked: counts, values_from_knowledge: fromKnowledge, unsupported, missing };
   if (pass) {
-    out.trace = "처리 경로: " + path + " → verify_answer 통과 (" + summary + " 확인, 검증번호 " + id + ")";
+    // 처리 경로 줄에는 실행마다 달라지는 개수를 넣지 않는다. 같은 결론이면 같은 줄이 나온다. 개수는 checked에 있다.
+    out.trace = "처리 경로: " + path + " → verify_answer 통과 (검증번호 " + id + ")";
   } else if (n >= max) {
     out.trace = "처리 경로: " + path + " → verify_answer " + max + "회 불일치 → 계산 결과 원문으로 답함 (검증번호 " + id + ")";
     out.fallback_answer = calls.map((c) => fallback(c.tool, c.result)).filter(Boolean).join("\n\n");

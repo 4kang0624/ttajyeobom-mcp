@@ -1,6 +1,6 @@
 {
   "name": "ttajyeobom-mcp",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "따져봄 MCP 서버: 계산 도구 7종(server.js)과 답변 검증 도구(verify-server.js)",
   "main": "server.js",
   "scripts": {

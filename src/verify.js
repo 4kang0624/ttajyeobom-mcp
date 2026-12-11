@@ -210,7 +210,8 @@ function verify({ calls, draft, userMessage, knowledge, attempt, maxAttempts }) 
   const n = Number(attempt) > 0 ? Math.floor(Number(attempt)) : 1;
   const max = maxAttempts || 3;
   const counts = { 금액: found.amounts.length, 날짜: found.dates.length, 비율: found.percents.length, SDR: found.sdrs.length, 시각: found.times.length, 문장: phraseHits };
-  const id = crypto.createHash("sha256").update(JSON.stringify(calls.map((c) => [c.tool, c.args, required(c.tool, c.result).map((r) => r.what)]))).digest("hex").slice(0, 6).toUpperCase();
+  // 검증번호는 도구와 핵심 결과 값으로만 만든다. 같은 결론이면 다시 실행해도 같은 번호가 나온다.
+  const id = crypto.createHash("sha256").update(JSON.stringify(calls.map((c) => [c.tool, required(c.tool, c.result).map((r) => r.what)]))).digest("hex").slice(0, 6).toUpperCase();
   const path = calls.map((c) => c.tool).join(" + ");
   const summary = Object.keys(counts).filter((k) => counts[k]).map((k) => k + " " + counts[k]).join(" · ") || "숫자 없음";
   // 결과에는 사실만 담는다. 통과·불일치 때 무엇을 할지는 에이전트 지시문이 정한다.

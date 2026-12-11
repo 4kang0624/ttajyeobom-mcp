@@ -226,7 +226,7 @@ function send(res, status, body) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
   res.end(JSON.stringify(body));
 }
-http.createServer((req, res) => {
+const httpServer = http.createServer((req, res) => {
   const url = (req.url || "/").split("?")[0].replace(/\/+$/, "") || "/";
   if (req.method === "GET" && (url === "/" || url === "/health")) return send(res, 200, { ok: true, name: SERVER.name, version: SERVER.version, mcp: "/mcp" });
   if (url !== "/mcp") return send(res, 404, { error: "not found" });
@@ -249,4 +249,7 @@ http.createServer((req, res) => {
       return send(res, 500, { jsonrpc: "2.0", error: { code: -32603, message: "Internal error" }, id: null });
     }
   });
-}).listen(PORT, "0.0.0.0", () => console.log(SERVER.name + " MCP on :" + PORT + "/mcp"));
+});
+// 직접 실행할 때만 포트를 연다. 검증 서버(verify-server.js)와 테스트는 계산 함수만 가져다 쓴다.
+if (require.main === module) httpServer.listen(PORT, "0.0.0.0", () => console.log(SERVER.name + " MCP on :" + PORT + "/mcp"));
+module.exports = { HANDLERS, TOOLS, TOOL_BY_NAME, checkArgs, clean };

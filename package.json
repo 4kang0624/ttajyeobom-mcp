@@ -1,10 +1,12 @@
 {
   "name": "ttajyeobom-mcp",
-  "version": "1.1.0",
-  "description": "따져봄 계산 MCP 서버: 항공권 환불, 지연 배상, 수하물, 여권 계산 도구",
+  "version": "1.2.0",
+  "description": "따져봄 MCP 서버: 계산 도구 7종(server.js)과 답변 검증 도구(verify-server.js)",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "start:verify": "node verify-server.js",
+    "test": "node test/run.js"
   },
   "license": "UNLICENSED",
   "private": true,

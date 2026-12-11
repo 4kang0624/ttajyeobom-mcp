@@ -1,0 +1,116 @@
+// 따져봄 자동 테스트. 외부 패키지 없이 `node test/run.js`로 돌린다.
+// 1) 계산 도구: 규정 표에서 손으로 뽑은 정답과 대조 (컴포넌트 단위, 예시마다 정답이 있는 코드 채점)
+// 2) 검증 도구: 운영 엔드포인트가 실제로 낸 답은 통과하고, 값을 바꾼 답은 걸러 내는지
+// 3) MCP 프로토콜: initialize, tools/list, tools/call
+const { HANDLERS } = require("../server.js");
+const V = require("../verify-server.js");
+const real = require("./fixtures/real-answers.json");
+
+let pass = 0, fail = 0;
+const failures = [];
+function check(name, cond, detail) { if (cond) pass++; else { fail++; failures.push(name + (detail ? " → " + detail : "")); } }
+const run = async (tool, args) => JSON.parse((await HANDLERS[tool](args)).content[0].text);
+const won = (s) => parseInt(String(s).replace(/[^\d]/g, ""), 10);
+
+(async () => {
+  // ---------- 1) 계산 도구 ----------
+  const base = { issued_date: "2026-10-01", depart_date: "2027-03-01" };
+  const refundCases = [
+    // [이름, 입력, 위약금, 구매처 수수료, 환불액]  출처: 대한항공 「한국 출발 항공편 환불 위약금」 일반석 표, 마이리얼트립 취소 안내
+    ["단거리 스탠다드 30일 전, 마이리얼트립", { seller: "mrt", destination: "일본", fare: "std", paid_krw: 420000, request_date: "2027-01-30" }, 70000, 30000, 320000],
+    ["단거리 플렉스 30일 전, 대한항공 직접", { seller: "ke", destination: "일본", fare: "flex", paid_krw: 500000, request_date: "2027-01-30" }, 50000, 0, 450000],
+    ["중거리 세이버 10일 전", { seller: "ke", destination: "동남아", fare: "saver", paid_krw: 700000, request_date: "2027-02-19" }, 240000, 0, 460000],
+    ["장거리 스탠다드 2일 전", { seller: "ke", destination: "미주", fare: "std", paid_krw: 1500000, request_date: "2027-02-27" }, 300000, 0, 1200000],
+    ["장거리 플렉스 75일 전", { seller: "ke", destination: "유럽", fare: "flex", paid_krw: 1200000, request_date: "2026-12-16" }, 30000, 0, 1170000],
+    ["단거리 스탠다드 100일 전(위약금 면제)", { seller: "ke", destination: "일본", fare: "std", paid_krw: 420000, request_date: "2026-11-21" }, 0, 0, 420000],
+    ["2인, 단거리 스탠다드 30일 전, 마이리얼트립", { seller: "mrt", destination: "일본", fare: "std", paid_krw: 840000, passengers: 2, request_date: "2027-01-30" }, 140000, 60000, 640000]
+  ];
+  for (const [name, args, penalty, fee, refund] of refundCases) {
+    const r = await run("calculate_refund", Object.assign({}, base, args));
+    check("환불: " + name + " 위약금", won(r.airline_penalty_total_krw || "0") === penalty, "받은 값 " + r.airline_penalty_total_krw);
+    check("환불: " + name + " 수수료", won(r.seller_fee_krw || "0") === fee, "받은 값 " + r.seller_fee_krw);
+    check("환불: " + name + " 환불액", won(r.refund_krw) === refund, "받은 값 " + r.refund_krw);
+  }
+  const oos = await run("calculate_refund", Object.assign({}, base, { airline: "아시아나", seller: "ke", destination: "일본", fare: "std" }));
+  check("환불: 다른 항공사는 계산하지 않음", oos.status === "out_of_scope" && oos.refund_krw === undefined);
+
+  // 출처: 소비자분쟁해결기준 [별표 Ⅱ] 항공(국제여객) 5) 운송지연
+  for (const [h, pct, amt] of [[3, 10, 90000], [5, 20, 180000], [13, 30, 270000]]) {
+    const r = await run("calculate_delay_compensation", { delay_hours: h, segment_fare_krw: 900000 });
+    check("지연: " + h + "시간 비율", r.percent === pct, "받은 값 " + r.percent);
+    check("지연: " + h + "시간 금액", won(r.compensation_krw) === amt, "받은 값 " + r.compensation_krw);
+  }
+  const d0 = await run("calculate_delay_compensation", { delay_hours: 1.5, segment_fare_krw: 900000 });
+  check("지연: 2시간 미만은 배상 항목 없음", d0.status === "none" && d0.compensation_krw === null);
+
+  // 출처: 몬트리올 협약 제31조 제2항(7일, 21일), 제35조 제1항(2년), 제22조 제2항(1,519 SDR)
+  const b1 = await run("calculate_baggage", { kind: "damage", scope: "intl", arrived_date: "2026-12-06", received_date: "2026-12-06", today: "2026-12-10" });
+  check("수하물: 파손 통지 기한 7일", /^2026\.12\.13/.test(b1.deadlines[0].date), b1.deadlines[0].date);
+  check("수하물: 남은 날 3일", b1.deadlines[0].days_left === 3);
+  check("수하물: 소송 기한 2년", /^2028\.12\.6/.test(b1.deadlines[1].date), b1.deadlines[1].date);
+  check("수하물: 책임 한도 1,519 SDR", b1.limit.sdr_per_passenger === 1519);
+  const b2 = await run("calculate_baggage", { kind: "delay", scope: "intl", arrived_date: "2026-12-01", received_date: "2026-12-05", today: "2026-12-10" });
+  check("수하물: 지연 통지 기한 21일", /^2026\.12\.26/.test(b2.deadlines[0].date), b2.deadlines[0].date);
+  const b3 = await run("calculate_baggage", { kind: "damage", scope: "intl", arrived_date: "2026-12-06", today: "2026-12-10" });
+  check("수하물: 받은 날이 없으면 되묻기", b3.status === "ask");
+
+  // 출처: 외교부 긴급여권 안내, 국가별 긴급여권 인정현황
+  const p1 = await run("check_passport", { situation: "forgot", destination_country: "일본", departure: "2026-12-11T13:00", now: "2026-12-10T10:00" });
+  check("여권: 일본은 제한적 인정", p1.destination.emergency_passport === "제한적 인정");
+  check("여권: 수수료 50,000원", p1.fee_krw === 50000);
+  check("여권: 인천공항 민원센터 09:00~18:00", p1.centers.some((c) => /인천공항/.test(c.name) && /^09:00~18:00/.test(c.hours)));
+
+  const ja = await run("get_field_phrases", { situation: "delay", language: "ja" });
+  check("문장: 일본어 식사 쿠폰", JSON.stringify(ja).includes("待つ間に使える食事券をいただけますか。"));
+  const th = await run("get_field_phrases", { situation: "delay", language: "th" });
+  check("문장: 태국어 식사 쿠폰", JSON.stringify(th).includes("ระหว่างรอ ขอคูปองอาหารได้ไหม"));
+  const og = await run("get_objection_guide", { situation: "refused", counterpart: "agency" });
+  check("이의 신청: 1372와 피해구제 단계", og.steps.some((s) => s.includes("1372")) && og.steps.some((s) => s.includes("피해구제")));
+  const pd = await run("predict_delay", { scheduled_departure: "2026-12-12T14:00", inbound_status: "delayed", inbound_eta: "2026-12-12T15:10", aircraft_size: "narrow" });
+  check("지연 예측: 앞 편 15:10 + 45분 = 15:55", /15:55/.test(pd.predicted_departure), pd.predicted_departure);
+
+  // ---------- 2) 검증 도구 ----------
+  for (const f of real) {
+    const r = await V.verifyAnswer({ tool: f.tool, tool_args: f.tool_args, draft: f.answer, user_message: f.question, attempt: 1 });
+    check("검증: 실제 답 통과 " + f.id, r.verdict === "pass", JSON.stringify(r.unsupported) + JSON.stringify(r.missing));
+    check("검증: 통과하면 처리 경로 줄 " + f.id, /^처리 경로: .+ → verify_answer 통과 \(.+검증번호 [0-9A-F]{6}\)$/.test(r.trace || ""), r.trace);
+  }
+  const s1 = real.find((f) => f.id.endsWith("s1")), s3 = real.find((f) => f.id.endsWith("s3")), sj = real.find((f) => f.id.endsWith("s5-ja"));
+  const tampered = [
+    ["환불액을 다른 값으로", s1, (a) => a.replace(/320,000원/g, "330,000원"), "missing"],
+    ["위약금을 다른 값으로", s1, (a) => a.replace("위약금은 70,000원", "위약금은 75,000원"), "unsupported"],
+    ["없는 날짜 추가", s1, (a) => a + "\n2027년 1월 3일까지는 꼭 접수하세요.", "unsupported"],
+    ["통지 기한을 다른 날로", s3, (a) => a.replace("12월 13일", "12월 15일"), "missing"],
+    ["책임 한도를 다른 값으로", s3, (a) => a.replace("1,519 SDR", "1,600 SDR"), "unsupported"],
+    ["준비된 문장을 고쳐 씀", sj, (a) => a.replace(/待つ間に使える食事券をいただけますか。/g, "食事券をください。").replace(/自分で[^\n]+/g, "").replace(/遅延の理由[^\n]+/g, ""), "missing"]
+  ];
+  for (const [name, f, change, where] of tampered) {
+    const r = await V.verifyAnswer({ tool: f.tool, tool_args: f.tool_args, draft: change(f.answer), user_message: f.question, attempt: 1 });
+    check("검증: 값이 바뀐 답은 걸러 냄 (" + name + ")", r.verdict === "fail" && r[where].length > 0 && !r.trace && /attempt를 2로/.test(r.next), JSON.stringify(r));
+  }
+  const last = await V.verifyAnswer({ tool: s1.tool, tool_args: s1.tool_args, draft: s1.answer.replace(/320,000원/g, "330,000원"), attempt: 3 });
+  check("검증: 3번째도 틀리면 계산 결과 원문을 줌", last.verdict === "fail" && /320,000원/.test(last.fallback_answer) && /3회 불일치/.test(last.trace));
+  const again = await V.verifyAnswer({ tool: s1.tool, tool_args: s1.tool_args, draft: last.fallback_answer, attempt: 1 });
+  check("검증: 계산 결과 원문은 검증을 통과", again.verdict === "pass", JSON.stringify(again.unsupported));
+  const asText = await V.verifyAnswer({ tool: s1.tool, tool_args: JSON.stringify(s1.tool_args), draft: s1.answer, user_message: s1.question });
+  check("검증: 입력이 JSON 글자로 와도 처리", asText.verdict === "pass");
+  const badArgs = await V.verifyAnswer({ tool: "calculate_refund", tool_args: { seller: "nowhere" }, draft: "환불액은 100원입니다." });
+  check("검증: 입력 형식이 틀리면 error", badArgs.verdict === "error");
+  const two = await V.verifyAnswer({ tool: "calculate_delay_compensation", tool_args: { delay_hours: 5, segment_fare_krw: 900000 }, second_tool: "get_field_phrases", second_tool_args: { situation: "delay", language: "ja" },
+    draft: "운임 90만 원의 20%인 180,000원이 기준이에요. 카운터에는 待つ間に使える食事券をいただけますか。 를 보여 주세요." });
+  check("검증: 도구 두 개를 쓴 답", two.verdict === "pass" && /calculate_delay_compensation \+ get_field_phrases/.test(two.trace), JSON.stringify(two));
+  const pct = await V.verifyAnswer({ tool: "calculate_delay_compensation", tool_args: { delay_hours: 5, segment_fare_krw: 900000 }, draft: "운임의 30%인 270,000원을 받을 수 있어요." });
+  check("검증: 틀린 비율과 금액", pct.verdict === "fail" && pct.missing.length === 2);
+
+  // ---------- 3) MCP 프로토콜 ----------
+  const init = await V.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } });
+  check("MCP: initialize", init.result.serverInfo.name === "ttajyeobom-verify" && init.result.protocolVersion === "2025-06-18");
+  const list = await V.handle({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+  check("MCP: tools/list", list.result.tools.length === 1 && list.result.tools[0].name === "verify_answer");
+  const call = await V.handle({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "verify_answer", arguments: { tool: s1.tool, tool_args: s1.tool_args, draft: s1.answer } } });
+  check("MCP: tools/call", call.result.isError === false && JSON.parse(call.result.content[0].text).verdict === "pass");
+  check("MCP: 알림에는 답하지 않음", (await V.handle({ jsonrpc: "2.0", method: "notifications/initialized" })) === null);
+
+  console.log("통과 " + pass + " / " + (pass + fail));
+  if (fail) { console.log("실패:"); failures.forEach((f) => console.log(" - " + f)); process.exit(1); }
+})().catch((e) => { console.error(e); process.exit(1); });

@@ -195,20 +195,21 @@ function verify({ calls, draft, userMessage, knowledge, attempt, maxAttempts }) 
   const missing = [];
   const flat = text.replace(/\s+/g, "");
   const draftTimes = new Set(found.times.map((x) => x.value).concat(koreanTimes(text)));
+  let phraseHits = 0;
   calls.forEach((c) => required(c.tool, c.result).forEach((n) => {
     let ok = false;
     if (n.kind === "amount") ok = found.amounts.some((x) => x.value === n.value);
     else if (n.kind === "percent") ok = found.percents.some((x) => x.value === n.value);
     else if (n.kind === "date") ok = found.dates.some((x) => x.m === n.value.m && x.d === n.value.d && (x.y === null || n.value.y === null || x.y === n.value.y));
     else if (n.kind === "time") ok = draftTimes.has(n.value);
-    else if (n.kind === "phrase") ok = n.value.some((p) => flat.indexOf(p.replace(/\s+/g, "")) >= 0);
+    else if (n.kind === "phrase") { const hit = n.value.filter((p) => flat.indexOf(p.replace(/\s+/g, "")) >= 0).length; phraseHits += hit; ok = hit > 0; }
     if (!ok) missing.push({ tool: c.tool, what: n.what });
   }));
 
   const pass = unsupported.length === 0 && missing.length === 0;
   const n = Number(attempt) > 0 ? Math.floor(Number(attempt)) : 1;
   const max = maxAttempts || 3;
-  const counts = { 금액: found.amounts.length, 날짜: found.dates.length, 비율: found.percents.length, SDR: found.sdrs.length, 시각: found.times.length };
+  const counts = { 금액: found.amounts.length, 날짜: found.dates.length, 비율: found.percents.length, SDR: found.sdrs.length, 시각: found.times.length, 문장: phraseHits };
   const id = crypto.createHash("sha256").update(JSON.stringify(calls.map((c) => [c.tool, c.args, required(c.tool, c.result).map((r) => r.what)]))).digest("hex").slice(0, 6).toUpperCase();
   const path = calls.map((c) => c.tool).join(" + ");
   const summary = Object.keys(counts).filter((k) => counts[k]).map((k) => k + " " + counts[k]).join(" · ") || "숫자 없음";

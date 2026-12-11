@@ -7,7 +7,7 @@ const { HANDLERS, TOOL_BY_NAME, checkArgs, clean } = require("./server.js");
 const { verify } = require("./src/verify.js");
 const KNOWLEDGE = require("./src/knowledge-values.json");
 
-const SERVER = { name: "ttajyeobom-verify", version: "1.2.0" };
+const SERVER = { name: "ttajyeobom-verify", version: "1.3.0" };
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_ATTEMPTS = 3; // 처음 1번 + 고쳐서 다시 2번
 const CALC_TOOLS = Object.keys(HANDLERS);

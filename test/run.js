@@ -92,9 +92,11 @@ const won = (s) => parseInt(String(s).replace(/[^\d]/g, ""), 10);
   check("검증: 3번째도 틀리면 계산 결과 원문을 줌", last.verdict === "fail" && /320,000원/.test(last.fallback_answer) && /3회 불일치/.test(last.trace));
   const again = await V.verifyAnswer({ tool: s1.tool, tool_args: s1.tool_args, draft: last.fallback_answer, attempt: 1 });
   check("검증: 계산 결과 원문은 검증을 통과", again.verdict === "pass", JSON.stringify(again.unsupported));
-  const asText = await V.verifyAnswer({ tool: s1.tool, tool_args: JSON.stringify(s1.tool_args), draft: s1.answer, user_message: s1.question });
-  check("검증: 입력이 JSON 글자로 와도 처리", asText.verdict === "pass");
+  const asText = await V.verifyAnswer({ tool: s1.tool, tool_args_json: JSON.stringify(s1.tool_args), draft: s1.answer, user_message: s1.question });
+  check("검증: 입력을 JSON 글자로 받음", asText.verdict === "pass");
   const badArgs = await V.verifyAnswer({ tool: "calculate_refund", tool_args: { seller: "nowhere" }, draft: "환불액은 100원입니다." });
+  const notJson = await V.verifyAnswer({ tool: "calculate_refund", tool_args_json: "seller=mrt", draft: "환불액은 100원입니다." });
+  check("검증: JSON이 아니면 error", notJson.verdict === "error");
   check("검증: 입력 형식이 틀리면 error", badArgs.verdict === "error");
   const two = await V.verifyAnswer({ tool: "calculate_delay_compensation", tool_args: { delay_hours: 5, segment_fare_krw: 900000 }, second_tool: "get_field_phrases", second_tool_args: { situation: "delay", language: "ja" },
     draft: "운임 90만 원의 20%인 180,000원이 기준이에요. 카운터에는 待つ間に使える食事券をいただけますか。 를 보여 주세요." });
@@ -107,7 +109,9 @@ const won = (s) => parseInt(String(s).replace(/[^\d]/g, ""), 10);
   check("MCP: initialize", init.result.serverInfo.name === "ttajyeobom-verify" && init.result.protocolVersion === "2025-06-18");
   const list = await V.handle({ jsonrpc: "2.0", id: 2, method: "tools/list" });
   check("MCP: tools/list", list.result.tools.length === 1 && list.result.tools[0].name === "verify_answer");
-  const call = await V.handle({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "verify_answer", arguments: { tool: s1.tool, tool_args: s1.tool_args, draft: s1.answer } } });
+  const props = list.result.tools[0].inputSchema.properties;
+  check("MCP: 입력은 글자와 숫자뿐(객체 없음)", Object.keys(props).every((k) => props[k].type === "string" || props[k].type === "number"));
+  const call = await V.handle({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "verify_answer", arguments: { tool: s1.tool, tool_args_json: JSON.stringify(s1.tool_args), draft: s1.answer } } });
   check("MCP: tools/call", call.result.isError === false && JSON.parse(call.result.content[0].text).verdict === "pass");
   check("MCP: 알림에는 답하지 않음", (await V.handle({ jsonrpc: "2.0", method: "notifications/initialized" })) === null);
 

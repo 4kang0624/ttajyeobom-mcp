@@ -7,7 +7,7 @@ const { HANDLERS, TOOL_BY_NAME, checkArgs, clean } = require("./server.js");
 const { verify } = require("./src/verify.js");
 const KNOWLEDGE = require("./src/knowledge-values.json");
 
-const SERVER = { name: "ttajyeobom-verify", version: "1.0.0" };
+const SERVER = { name: "ttajyeobom-verify", version: "1.1.0" };
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_ATTEMPTS = 3; // 처음 1번 + 고쳐서 다시 2번
 const CALC_TOOLS = Object.keys(HANDLERS);
@@ -20,14 +20,14 @@ const TOOLS = [{
     type: "object",
     properties: {
       tool: { type: "string", enum: CALC_TOOLS, description: "답의 근거가 된 계산 도구 이름" },
-      tool_args: { type: "object", description: "그 계산 도구를 부를 때 넣은 입력 그대로", additionalProperties: true },
+      tool_args_json: { type: "string", description: "그 계산 도구를 부를 때 넣은 입력을 JSON 글자로 적은 것. 예: {\"delay_hours\":5,\"segment_fare_krw\":900000}" },
       draft: { type: "string", description: "사용자에게 보내려는 답 초안 전체(처리 경로 줄은 빼고)" },
       user_message: { type: "string", description: "사용자가 이번 대화에서 말한 내용 원문. 사용자가 말한 금액·날짜를 근거로 인정하는 데 쓴다" },
       attempt: { type: "number", description: "몇 번째 검증인지. 처음이면 1" },
       second_tool: { type: "string", enum: CALC_TOOLS, description: "답에 계산 도구를 두 개 썼을 때 두 번째 도구 이름" },
-      second_tool_args: { type: "object", description: "두 번째 도구에 넣은 입력 그대로", additionalProperties: true }
+      second_tool_args_json: { type: "string", description: "두 번째 도구에 넣은 입력을 JSON 글자로 적은 것" }
     },
-    required: ["tool", "tool_args", "draft"]
+    required: ["tool", "tool_args_json", "draft"]
   }
 }];
 
@@ -36,18 +36,18 @@ async function rerun(tool, rawArgs) {
   const def = TOOL_BY_NAME[tool];
   if (!def) return { error: "모르는 도구 이름이에요: " + tool };
   const args = asObject(rawArgs);
-  if (!args) return { error: tool + "의 입력(tool_args)이 객체가 아니에요" };
+  if (!args) return { error: tool + "의 입력(tool_args_json)을 JSON으로 읽을 수 없어요. 계산 도구에 넣은 입력을 {\"키\":값} 형태의 글자로 넣어 주세요" };
   const a = clean(args), bad = checkArgs(def, a);
   if (bad.length) return { error: tool + " 입력을 확인해 주세요. " + bad.join(" / ") };
   const r = await HANDLERS[tool](a);
   return { tool, args: a, result: JSON.parse(r.content[0].text) };
 }
 async function verifyAnswer(x) {
-  const calls = [], first = await rerun(x.tool, x.tool_args);
-  if (first.error) return { verdict: "error", message: first.error, next: "계산 도구에 넣었던 입력을 그대로 넣어 다시 부른다." };
+  const calls = [], first = await rerun(x.tool, x.tool_args_json !== undefined ? x.tool_args_json : x.tool_args);
+  if (first.error) return { verdict: "error", message: first.error, next: "계산 도구에 넣었던 입력을 JSON 글자로 그대로 넣어 다시 부른다." };
   calls.push(first);
   if (x.second_tool) {
-    const second = await rerun(x.second_tool, x.second_tool_args);
+    const second = await rerun(x.second_tool, x.second_tool_args_json !== undefined ? x.second_tool_args_json : x.second_tool_args);
     if (second.error) return { verdict: "error", message: second.error, next: "두 번째 도구의 입력을 그대로 넣어 다시 부른다." };
     calls.push(second);
   }
@@ -72,7 +72,8 @@ async function handle(msg) {
       const p = msg.params || {};
       if (p.name !== "verify_answer") return err(-32602, "Unknown tool: " + p.name);
       const x = p.arguments || {};
-      if (typeof x.draft !== "string" || !x.draft.trim() || typeof x.tool !== "string") return ok({ content: [{ type: "text", text: "tool, tool_args, draft는 꼭 필요해요." }], isError: true });
+      if (typeof x.draft !== "string" || !x.draft.trim() || typeof x.tool !== "string") return ok({ content: [{ type: "text", text: "tool, tool_args_json, draft는 꼭 필요해요." }], isError: true });
+      console.log("verify_answer " + x.tool + " attempt=" + (x.attempt || 1) + " args=" + typeof (x.tool_args_json !== undefined ? x.tool_args_json : x.tool_args));
       try { const r = await verifyAnswer(x); return ok({ isError: false, content: [{ type: "text", text: JSON.stringify(r, null, 1) }] }); }
       catch (e) { console.error(e); return ok({ content: [{ type: "text", text: "검증 중 오류가 났어요: " + (e && e.message ? e.message : "알 수 없는 오류") }], isError: true }); }
     }

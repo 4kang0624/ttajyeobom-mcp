@@ -141,6 +141,16 @@ const won = (s) => parseInt(String(s).replace(/[^\d]/g, ""), 10);
   const pct = await V.verifyAnswer({ tool: "calculate_delay_compensation", tool_args: { delay_hours: 5, segment_fare_krw: 900000 }, draft: "운임의 30%인 270,000원을 받을 수 있어요." });
   check("검증: 틀린 비율과 금액", pct.verdict === "fail" && pct.missing.length === 2);
 
+  // ---------- 원문 인용 ----------
+  const Q = require("../src/quotes.js");
+  const qr = await V.verifyAnswer({ tool: "calculate_refund", tool_args: { seller: "mrt", destination: "일본", fare: "std", paid_krw: 420000, passengers: 1, issued_date: "2026-10-15", depart_date: "2027-01-10", request_date: "2026-12-11", used: "none" },
+    draft: "예상 환불액은 320,000원이에요.\n\n> 출발일 기준 환불 접수일 60~15일 이전 | 스탠다드 S, H, E, K, L, U, Q, T | 70,000원\n> — 대한항공 「한국 출발 항공편 환불 위약금」 일반석 표 (단거리, 발권일 기준 2024년 9월 4일 부 적용) (2026.11.29 캡처)\n\n> 마이리얼트립을 통해 (일정변경/영문변경/환불) 시에는 운임규정과 별도로 1인당 여행사 취급 수수료가 매회 발생되며, 환불 요청 시에는 취급 수수료가 선 결제됩니다. ▶취급 수수료 : 성인/소아 > 1인당 3만원, 유아 > 1인당 1만원" });
+  check("원문: 위약금 표·수수료 원문을 인용한 답 통과", qr.verdict === "pass" && /65BE34/.test(qr.trace), JSON.stringify(qr));
+  const qd = await V.verifyAnswer({ tool: "calculate_delay_compensation", tool_args: { delay_hours: 5, segment_fare_krw: 900000 }, draft: "배상액은 운임의 20%인 180,000원이에요.\n\n> - 4시간 이상~12시간 이내 운송지연: ○ 지연된 해당 구간 운임의 20% 배상" });
+  check("원문: 운송지연 조항을 인용한 답 통과", qd.verdict === "pass", JSON.stringify(qd));
+  check("원문: 위약금 표 칸은 계산한 금액과 같음", Q.refundQuotes({ band: "short", fare: "std", seller: "ke" }, { status: "ok", tierLabel: "60~15일 이전", penaltyPer: 70000 })[0].text.endsWith("70,000원"));
+  check("원문: 검증 실패 시 기본 답에도 원문", /^> /m.test(qr.fallback_answer || (await V.verifyAnswer({ tool: "calculate_delay_compensation", tool_args: { delay_hours: 5, segment_fare_krw: 900000 }, draft: "10만 원", attempt: 3 })).fallback_answer || ""));
+
   // ---------- 3) MCP 프로토콜 ----------
   const init = await V.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } });
   check("MCP: initialize", init.result.serverInfo.name === "ttajyeobom-verify" && init.result.protocolVersion === "2025-06-18");

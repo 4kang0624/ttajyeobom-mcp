@@ -157,6 +157,33 @@ function fallback(tool, r) {
 
 // ---------- 검증 ----------
 // calls: [{ tool, args, result }]  result는 같은 입력으로 다시 계산한 값
+// 사용자가 말한 값 가운데 도구 입력에 없는 것을 찾는다. 받은 글자는 돌려주지 않고 읽어 낸 값만 적는다.
+function checkInputs(calls, userText, show) {
+  const out = [];
+  if (!userText) return out;
+  const argDates = [], krw = new Set();
+  let hasDateArg = false, hours = null;
+  calls.forEach((c) => Object.keys(c.args || {}).forEach((k) => {
+    const v = c.args[k];
+    if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v)) { hasDateArg = true; dates(v.slice(0, 10)).forEach((d) => argDates.push(d)); }
+    if (typeof v === "number" && /_krw$/.test(k)) krw.add(v);
+    if (typeof v === "number" && k === "delay_hours") hours = v;
+  }));
+  if (hasDateArg) dates(userText).forEach((d) => {
+    const ok = argDates.some((a) => a.m === d.m && a.d === d.d && (d.y === null || a.y === d.y));
+    if (!ok) out.push({ kind: "날짜", value: show["날짜"](d) });
+  });
+  const said = amounts(userText);
+  if (krw.size && said.length && !said.some((a) => krw.has(a.value))) said.forEach((a) => out.push({ kind: "금액", value: show["금액"](a) }));
+  if (hours !== null) {
+    const hs = [], re = /(\d+(?:\.\d+)?)\s*시간(?:\s*(\d{1,2})\s*분)?/g;
+    let m;
+    while ((m = re.exec(userText))) hs.push(parseFloat(m[1]) + (m[2] ? (+m[2]) / 60 : 0));
+    if (hs.length && !hs.some((h) => Math.abs(h - hours) < 0.01)) out.push({ kind: "지연 시간", value: hs[0] + "시간" });
+  }
+  return out;
+}
+
 function verify({ calls, draft, userMessage, knowledge, attempt, maxAttempts }) {
   const text = String(draft || "");
   const strong = evidence(), weak = evidence();
@@ -192,6 +219,11 @@ function verify({ calls, draft, userMessage, knowledge, attempt, maxAttempts }) 
   check("날짜", found.dates, (x) => dateOk(x, strong.dates), (x) => dateOk(x, weak.dates));
   check("시각", found.times, (x) => strong.times.has(x.value), (x) => weak.times.has(x.value));
 
+  // 입력 대조: 사용자가 숫자로 말한 날짜·금액·지연 시간이 도구 입력에 그대로 들어갔는지 본다.
+  // 첫 검증에서만 본다. 입력에 넣을 값이 아닌 숫자(사용자가 물어본 다른 날짜 등) 때문에 반복이 끝나지 않는 일을 막는다.
+  const n0 = Number(attempt) > 0 ? Math.floor(Number(attempt)) : 1;
+  const inputMismatch = n0 === 1 ? checkInputs(calls, String(userMessage || ""), show) : [];
+
   const missing = [];
   const flat = text.replace(/\s+/g, "");
   const draftTimes = new Set(found.times.map((x) => x.value).concat(koreanTimes(text)));
@@ -206,7 +238,7 @@ function verify({ calls, draft, userMessage, knowledge, attempt, maxAttempts }) 
     if (!ok) missing.push({ tool: c.tool, what: n.what });
   }));
 
-  const pass = unsupported.length === 0 && missing.length === 0;
+  const pass = unsupported.length === 0 && missing.length === 0 && inputMismatch.length === 0;
   const n = Number(attempt) > 0 ? Math.floor(Number(attempt)) : 1;
   const max = maxAttempts || 3;
   const counts = { 금액: found.amounts.length, 날짜: found.dates.length, 비율: found.percents.length, SDR: found.sdrs.length, 시각: found.times.length, 문장: phraseHits };
@@ -215,7 +247,7 @@ function verify({ calls, draft, userMessage, knowledge, attempt, maxAttempts }) 
   const path = calls.map((c) => c.tool).join(" + ");
   const summary = Object.keys(counts).filter((k) => counts[k]).map((k) => k + " " + counts[k]).join(" · ") || "숫자 없음";
   // 결과에는 사실만 담는다. 통과·불일치 때 무엇을 할지는 에이전트 지시문이 정한다.
-  const out = { verdict: pass ? "pass" : "fail", attempt: n, max_attempts: max, checked: counts, values_from_knowledge: fromKnowledge, unsupported, missing };
+  const out = { verdict: pass ? "pass" : "fail", attempt: n, max_attempts: max, checked: counts, values_from_knowledge: fromKnowledge, unsupported, missing, input_mismatch: inputMismatch };
   if (pass) {
     // 처리 경로 줄에는 실행마다 달라지는 개수를 넣지 않는다. 같은 결론이면 같은 줄이 나온다. 개수는 checked에 있다.
     out.trace = "처리 경로: " + path + " → verify_answer 통과 (검증번호 " + id + ")";

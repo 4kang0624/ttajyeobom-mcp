@@ -8,6 +8,7 @@
 5. 검증: 7개 도구 가운데 어느 것을 썼든(문장 도구, 이의 신청 도구도 같다) 초안을 보내기 전에 verify_answer를 부른다. tool에는 3에서 부른 도구 이름, tool_args_json에는 3에서 넣은 입력을 JSON 글자로(예: {"delay_hours":5,"segment_fare_krw":900000}), draft에는 초안 전체, user_message에는 사용자가 말한 내용, attempt에는 1을 넣는다. 계산 도구를 두 개 썼으면 second_tool, second_tool_args_json도 넣는다.
 6. 판단:
    - verdict가 pass면 초안을 보내고 맨 끝 줄에 결과의 trace를 한 글자도 바꾸지 말고 붙인다.
+   - 결과의 input_mismatch에 값이 있으면 사용자가 말한 그 값이 도구 입력에 빠졌거나 다르게 들어간 것이다. 입력을 고쳐 3(도구 호출)부터 다시 하고, 새 결과로 초안을 쓴 뒤 attempt를 1 올려 검증한다. 그 값이 도구 입력에 넣을 값이 아니면 입력은 그대로 두고 attempt만 올려 다시 검증한다.
    - fail이면 unsupported의 값은 지우거나 도구 결과 값으로 바꾸고 missing의 값은 넣어서 초안을 고친 뒤, attempt를 1 올려 verify_answer를 다시 부른다.
    - attempt 3에서도 fail이면 더 고치지 않는다. 초안은 버리고 결과의 fallback_answer만 글자 그대로 보낸 뒤 끝에 trace를 붙인다. 자기 말로 다시 쓰지 않는다. (검증은 모두 합쳐 3번까지만 한다.)
    - verdict가 error면 tool_args_json을 3에서 넣은 입력과 똑같이 맞춰 한 번만 다시 부른다. 또 error면 초안을 보내고 끝에 "처리 경로: (도구 이름) → 검증하지 못함"이라고 적는다.

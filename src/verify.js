@@ -172,10 +172,19 @@ function verify({ calls, draft, userMessage, knowledge, attempt, maxAttempts }) 
   const found = { amounts: amounts(text), percents: percents(text), sdrs: sdrs(text), dates: dates(text), times: times(text) };
   const unsupported = [];
   let fromKnowledge = 0;
+  // 초안의 글자를 그대로 되돌려주지 않는다. 서버가 읽어 낸 값만 정해진 형식으로 적는다.
+  const p2 = (n) => (n < 10 ? "0" : "") + n;
+  const show = {
+    "금액": (x) => Number(x.value).toLocaleString("ko-KR") + "원",
+    "비율": (x) => Number(x.value) + "%",
+    "SDR": (x) => Number(x.value).toLocaleString("ko-KR") + " SDR",
+    "날짜": (x) => (x.y ? x.y + "년 " : "") + x.m + "월 " + x.d + "일",
+    "시각": (x) => p2(Math.floor(x.value / 60)) + ":" + p2(x.value % 60)
+  };
   const check = (kind, list, has, hasWeak) => list.forEach((x) => {
     if (has(x)) return;
     if (hasWeak(x)) { fromKnowledge++; return; }
-    unsupported.push({ kind, text: x.text });
+    unsupported.push({ kind, value: show[kind](x) });
   });
   check("금액", found.amounts, (x) => strong.amounts.has(x.value), (x) => weak.amounts.has(x.value));
   check("비율", found.percents, (x) => strong.percents.has(x.value), (x) => weak.percents.has(x.value));
@@ -203,16 +212,13 @@ function verify({ calls, draft, userMessage, knowledge, attempt, maxAttempts }) 
   const id = crypto.createHash("sha256").update(JSON.stringify(calls.map((c) => [c.tool, c.args, required(c.tool, c.result).map((r) => r.what)]))).digest("hex").slice(0, 6).toUpperCase();
   const path = calls.map((c) => c.tool).join(" + ");
   const summary = Object.keys(counts).filter((k) => counts[k]).map((k) => k + " " + counts[k]).join(" · ") || "숫자 없음";
-  const out = { verdict: pass ? "pass" : "fail", attempt: n, checked: counts, values_from_knowledge: fromKnowledge, unsupported, missing };
+  // 결과에는 사실만 담는다. 통과·불일치 때 무엇을 할지는 에이전트 지시문이 정한다.
+  const out = { verdict: pass ? "pass" : "fail", attempt: n, max_attempts: max, checked: counts, values_from_knowledge: fromKnowledge, unsupported, missing };
   if (pass) {
     out.trace = "처리 경로: " + path + " → verify_answer 통과 (" + summary + " 확인, 검증번호 " + id + ")";
-    out.next = "초안을 그대로 보내고, 맨 끝에 trace 줄을 한 글자도 바꾸지 말고 붙인다.";
-  } else if (n < max) {
-    out.next = "unsupported에 있는 값은 지우거나 도구 결과의 값으로 바꾸고, missing에 있는 값은 넣어서 초안을 고친다. 그다음 attempt를 " + (n + 1) + "로 올려 verify_answer를 다시 부른다.";
-  } else {
+  } else if (n >= max) {
     out.trace = "처리 경로: " + path + " → verify_answer " + max + "회 불일치 → 계산 결과 원문으로 답함 (검증번호 " + id + ")";
     out.fallback_answer = calls.map((c) => fallback(c.tool, c.result)).filter(Boolean).join("\n\n");
-    out.next = "더 고치지 않는다. fallback_answer를 그대로 보내고 맨 끝에 trace 줄을 붙인다.";
   }
   return out;
 }

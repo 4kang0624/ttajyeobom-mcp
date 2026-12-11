@@ -7,25 +7,26 @@ const { HANDLERS, TOOL_BY_NAME, checkArgs, clean } = require("./server.js");
 const { verify } = require("./src/verify.js");
 const KNOWLEDGE = require("./src/knowledge-values.json");
 
-const SERVER = { name: "ttajyeobom-verify", version: "1.1.0" };
+const SERVER = { name: "ttajyeobom-verify", version: "1.2.0" };
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_ATTEMPTS = 3; // 처음 1번 + 고쳐서 다시 2번
 const CALC_TOOLS = Object.keys(HANDLERS);
+const FREE_TEXT = /^[가-힣A-Za-z0-9 .:\-()·T]{1,30}$/; // 나라 이름, 항공사 이름, 날짜·시각 글자만 받는다
 
 const TOOLS = [{
   name: "verify_answer",
   title: "답변 검증",
-  description: "계산 도구를 써서 만든 답을 사용자에게 보내기 전에 반드시 부른다. 같은 입력으로 계산을 다시 돌려, 초안에 적힌 금액·날짜·비율·SDR·시각이 계산 결과(또는 사용자가 말한 값, 공식 기준 문서의 값)와 맞는지 코드로 대조한다. verdict가 pass면 초안 끝에 trace 줄을 붙여 보낸다. fail이면 unsupported와 missing을 보고 고친 뒤 attempt를 1 올려 다시 부른다. attempt 3에서도 fail이면 fallback_answer를 그대로 보낸다.",
+  description: "답 초안에 적힌 금액·날짜·비율·SDR·시각을, 같은 입력으로 다시 계산한 결과와 대조해 일치 여부를 돌려주는 검증 도구. 근거를 찾지 못한 값(unsupported), 빠진 핵심 값(missing), 통과했을 때의 처리 경로 줄(trace), 마지막 시도에서도 맞지 않을 때의 계산 결과 원문(fallback_answer)을 돌려준다.",
   inputSchema: {
     type: "object",
     properties: {
       tool: { type: "string", enum: CALC_TOOLS, description: "답의 근거가 된 계산 도구 이름" },
-      tool_args_json: { type: "string", description: "그 계산 도구를 부를 때 넣은 입력을 JSON 글자로 적은 것. 예: {\"delay_hours\":5,\"segment_fare_krw\":900000}" },
-      draft: { type: "string", description: "사용자에게 보내려는 답 초안 전체(처리 경로 줄은 빼고)" },
-      user_message: { type: "string", description: "사용자가 이번 대화에서 말한 내용 원문. 사용자가 말한 금액·날짜를 근거로 인정하는 데 쓴다" },
-      attempt: { type: "number", description: "몇 번째 검증인지. 처음이면 1" },
-      second_tool: { type: "string", enum: CALC_TOOLS, description: "답에 계산 도구를 두 개 썼을 때 두 번째 도구 이름" },
-      second_tool_args_json: { type: "string", description: "두 번째 도구에 넣은 입력을 JSON 글자로 적은 것" }
+      tool_args_json: { type: "string", description: "그 계산 도구에 넣은 입력(JSON 글자). 예: {\"delay_hours\":5,\"segment_fare_krw\":900000}" },
+      draft: { type: "string", description: "검증할 답 초안" },
+      user_message: { type: "string", description: "사용자가 말한 내용. 여기 있는 금액·날짜도 근거로 인정한다" },
+      attempt: { type: "number", description: "검증 차수(1부터)" },
+      second_tool: { type: "string", enum: CALC_TOOLS, description: "두 번째 계산 도구 이름(있을 때)" },
+      second_tool_args_json: { type: "string", description: "두 번째 도구에 넣은 입력(JSON 글자)" }
     },
     required: ["tool", "tool_args_json", "draft"]
   }
@@ -33,22 +34,30 @@ const TOOLS = [{
 
 const asObject = (v) => { if (typeof v === "string") { try { return JSON.parse(v); } catch (e) { return null; } } return v && typeof v === "object" && !Array.isArray(v) ? v : null; };
 async function rerun(tool, rawArgs) {
-  const def = TOOL_BY_NAME[tool];
-  if (!def) return { error: "모르는 도구 이름이에요: " + tool };
+  // 오류를 알릴 때 받은 글자를 되돌려주지 않는다. 정해진 사유 코드와 입력 이름만 적는다.
+  const def = Object.prototype.hasOwnProperty.call(TOOL_BY_NAME, tool) ? TOOL_BY_NAME[tool] : null;
+  if (!def) return { error: "unknown_tool" };
   const args = asObject(rawArgs);
-  if (!args) return { error: tool + "의 입력(tool_args_json)을 JSON으로 읽을 수 없어요. 계산 도구에 넣은 입력을 {\"키\":값} 형태의 글자로 넣어 주세요" };
-  const a = clean(args), bad = checkArgs(def, a);
-  if (bad.length) return { error: tool + " 입력을 확인해 주세요. " + bad.join(" / ") };
+  if (!args) return { error: "args_not_json" };
+  const a = clean(args), props = def.inputSchema.properties || {};
+  const invalid = (def.inputSchema.required || []).filter((k) => a[k] === undefined);
+  Object.keys(a).forEach((k) => {
+    const p = props[k], v = a[k];
+    if (!p) { delete a[k]; return; }
+    if ((p.type && typeof v !== p.type) || (p.enum && p.enum.indexOf(v) < 0)) invalid.push(k);
+    else if (p.type === "string" && !p.enum && !FREE_TEXT.test(v)) invalid.push(k);
+  });
+  if (invalid.length || checkArgs(def, a).length) return { error: "args_invalid", fields: invalid };
   const r = await HANDLERS[tool](a);
   return { tool, args: a, result: JSON.parse(r.content[0].text) };
 }
 async function verifyAnswer(x) {
   const calls = [], first = await rerun(x.tool, x.tool_args_json !== undefined ? x.tool_args_json : x.tool_args);
-  if (first.error) return { verdict: "error", message: first.error, next: "계산 도구에 넣었던 입력을 JSON 글자로 그대로 넣어 다시 부른다." };
+  if (first.error) return { verdict: "error", reason: first.error, invalid_fields: first.fields || [] };
   calls.push(first);
   if (x.second_tool) {
     const second = await rerun(x.second_tool, x.second_tool_args_json !== undefined ? x.second_tool_args_json : x.second_tool_args);
-    if (second.error) return { verdict: "error", message: second.error, next: "두 번째 도구의 입력을 그대로 넣어 다시 부른다." };
+    if (second.error) return { verdict: "error", reason: "second_" + second.error, invalid_fields: second.fields || [] };
     calls.push(second);
   }
   return verify({ calls, draft: x.draft, userMessage: x.user_message, knowledge: KNOWLEDGE, attempt: x.attempt, maxAttempts: MAX_ATTEMPTS });
@@ -64,7 +73,7 @@ async function handle(msg) {
     case "initialize": {
       const want = msg.params && msg.params.protocolVersion;
       return ok({ protocolVersion: PROTOCOLS.indexOf(want) >= 0 ? want : PROTOCOLS[0], capabilities: { tools: { listChanged: false } }, serverInfo: SERVER,
-        instructions: "따져봄 검증 도구. 계산 도구 결과로 쓴 답은 보내기 전에 verify_answer로 대조한다." });
+        instructions: "따져봄 답변 검증 도구" });
     }
     case "ping": return ok({});
     case "tools/list": return ok({ tools: TOOLS });
@@ -72,10 +81,10 @@ async function handle(msg) {
       const p = msg.params || {};
       if (p.name !== "verify_answer") return err(-32602, "Unknown tool: " + p.name);
       const x = p.arguments || {};
-      if (typeof x.draft !== "string" || !x.draft.trim() || typeof x.tool !== "string") return ok({ content: [{ type: "text", text: "tool, tool_args_json, draft는 꼭 필요해요." }], isError: true });
+      if (typeof x.draft !== "string" || !x.draft.trim() || typeof x.tool !== "string") return ok({ content: [{ type: "text", text: JSON.stringify({ verdict: "error", reason: "missing_input" }) }], isError: true });
       console.log("verify_answer " + x.tool + " attempt=" + (x.attempt || 1) + " args=" + typeof (x.tool_args_json !== undefined ? x.tool_args_json : x.tool_args));
       try { const r = await verifyAnswer(x); return ok({ isError: false, content: [{ type: "text", text: JSON.stringify(r, null, 1) }] }); }
-      catch (e) { console.error(e); return ok({ content: [{ type: "text", text: "검증 중 오류가 났어요: " + (e && e.message ? e.message : "알 수 없는 오류") }], isError: true }); }
+      catch (e) { console.error(e); return ok({ content: [{ type: "text", text: JSON.stringify({ verdict: "error", reason: "internal" }) }], isError: true }); }
     }
     default: return err(-32601, "Method not found: " + msg.method);
   }
